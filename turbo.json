@@ -1,0 +1,60 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "globalPassThroughEnv": [
+    "DATABASE_URL",
+    "DATABASE_URL_TEST",
+    "JWT_SECRET",
+    "JWT_REFRESH_SECRET",
+    "PORT",
+    "WEB_ORIGIN",
+    "VITE_API_URL"
+  ],
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "!.env*", ".env.example"],
+      "outputs": ["dist/**"]
+    },
+    "dev": {
+      "dependsOn": ["^build"],
+      "cache": false,
+      "persistent": true
+    },
+    "lint": {
+      "dependsOn": ["^build"],
+      "outputs": []
+    },
+    "typecheck": {
+      "dependsOn": ["^build"],
+      "outputs": []
+    },
+    "test": {
+      "dependsOn": ["^build"],
+      "outputs": []
+    },
+    "seed": {
+      "dependsOn": ["^build"],
+      "cache": false
+    },
+    "seed:large": {
+      "dependsOn": ["^build"],
+      "cache": false
+    },
+    "seed:activity": {
+      "dependsOn": ["^build"],
+      "cache": false
+    },
+    "seed:live": {
+      "dependsOn": ["^build"],
+      "cache": false
+    },
+    "seed:preview": {
+      "dependsOn": ["^build"],
+      "cache": false
+    },
+    "@edtech/api#test": {
+      "dependsOn": ["^build"],
+      "cache": false
+    }
+  }
+}

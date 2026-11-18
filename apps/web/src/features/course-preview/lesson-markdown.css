@@ -1,0 +1,100 @@
+/* Rendered lesson Markdown and highlight.js tokens, light and dark. */
+.lesson-markdown {
+  --code-bg: oklch(0.975 0.006 275);
+  --code-keyword: oklch(0.5 0.2 300);
+  --code-string: oklch(0.5 0.13 150);
+  --code-number: oklch(0.55 0.15 50);
+  --code-title: oklch(0.5 0.17 260);
+  --code-comment: oklch(0.6 0.02 275);
+  color: color-mix(in oklch, var(--foreground) 90%, transparent);
+  line-height: 1.75;
+}
+
+.dark .lesson-markdown {
+  --code-bg: oklch(0.2 0.012 275);
+  --code-keyword: oklch(0.75 0.14 300);
+  --code-string: oklch(0.78 0.13 150);
+  --code-number: oklch(0.8 0.12 60);
+  --code-title: oklch(0.78 0.12 250);
+  --code-comment: oklch(0.6 0.02 275);
+}
+
+.lesson-markdown > * + * {
+  margin-top: 0.875rem;
+}
+
+.lesson-markdown h2 {
+  margin-top: 1.75rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.lesson-markdown h3 {
+  margin-top: 1.25rem;
+  font-weight: 600;
+  color: var(--foreground);
+}
+
+.lesson-markdown ul {
+  list-style: disc;
+  padding-left: 1.25rem;
+}
+
+.lesson-markdown ol {
+  list-style: decimal;
+  padding-left: 1.25rem;
+}
+
+.lesson-markdown blockquote {
+  border-left: 3px solid var(--primary);
+  padding-left: 1rem;
+  color: var(--muted-foreground);
+}
+
+.lesson-markdown :not(pre) > code {
+  border-radius: 0.375rem;
+  background: var(--muted);
+  padding: 0.125rem 0.375rem;
+  font-size: 0.875em;
+}
+
+.lesson-markdown pre {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--code-bg);
+  padding: 1rem;
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}
+
+.lesson-markdown .hljs-keyword,
+.lesson-markdown .hljs-built_in,
+.lesson-markdown .hljs-meta,
+.lesson-markdown .hljs-selector-tag {
+  color: var(--code-keyword);
+}
+
+.lesson-markdown .hljs-string,
+.lesson-markdown .hljs-attr,
+.lesson-markdown .hljs-regexp {
+  color: var(--code-string);
+}
+
+.lesson-markdown .hljs-number,
+.lesson-markdown .hljs-literal,
+.lesson-markdown .hljs-variable {
+  color: var(--code-number);
+}
+
+.lesson-markdown .hljs-title,
+.lesson-markdown .hljs-type,
+.lesson-markdown .hljs-property {
+  color: var(--code-title);
+}
+
+.lesson-markdown .hljs-comment {
+  color: var(--code-comment);
+  font-style: italic;
+}

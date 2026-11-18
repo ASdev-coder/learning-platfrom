@@ -1,0 +1,16 @@
+{
+  "name": "@edtech/tsconfig",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Shared TypeScript configs: base, nest, react-vite",
+  "files": [
+    "base.json",
+    "nest.json",
+    "react-vite.json"
+  ],
+  "exports": {
+    "./base.json": "./base.json",
+    "./nest.json": "./nest.json",
+    "./react-vite.json": "./react-vite.json"
+  }
+}

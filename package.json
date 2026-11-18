@@ -1,0 +1,37 @@
+{
+  "name": "edtech",
+  "private": true,
+  "description": "Learning platform monorepo (NestJS API + React web)",
+  "packageManager": "pnpm@9.15.9",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "seed": "turbo run seed",
+    "seed:large": "turbo run seed:large",
+    "seed:activity": "turbo run seed:activity",
+    "seed:live": "turbo run seed:live",
+    "seed:preview": "turbo run seed:preview",
+    "db:up": "docker compose up -d --wait postgres",
+    "db:down": "docker compose down",
+    "migration:generate": "pnpm --filter @edtech/api migration:generate",
+    "migration:run": "pnpm --filter @edtech/api migration:run",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "@edtech/eslint-config": "workspace:*",
+    "eslint": "^10.14.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.6.0",
+    "prettier": "^3.10.0",
+    "turbo": "^2.11.10",
+    "typescript": "~5.9.3"
+  }
+}

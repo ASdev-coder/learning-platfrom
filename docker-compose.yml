@@ -1,0 +1,32 @@
+name: edtech
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: edtech-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: learn
+      POSTGRES_PASSWORD: learn
+      POSTGRES_DB: learn
+      TZ: UTC
+      PGTZ: UTC
+    command: ['postgres', '-c', 'timezone=UTC', '-c', 'log_timezone=UTC']
+    ports:
+      - '${POSTGRES_PORT:-5433}:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # pg_isready over TCP (-h localhost) succeeds only once the final server is up (init
+      # scripts run against a socket-only temporary server); the psql probe confirms learn_test exists.
+      test:
+        - CMD-SHELL
+        - pg_isready -h localhost -U learn -d learn && psql -h localhost -U learn -d learn_test -tAc 'SELECT 1'
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 5s
+
+volumes:
+  pgdata:

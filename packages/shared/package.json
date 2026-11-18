@@ -1,0 +1,41 @@
+{
+  "name": "@edtech/shared",
+  "version": "0.0.0",
+  "private": true,
+  "description": "API contract shared by api and web: enums, DTO types, API_ROUTES, ACCESS, constants",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "dev": "tsup --watch",
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "echo \"@edtech/shared: types only\""
+  },
+  "devDependencies": {
+    "@edtech/eslint-config": "workspace:*",
+    "@edtech/tsconfig": "workspace:*",
+    "eslint": "^10.14.0",
+    "tsup": "^8.5.1",
+    "typescript": "~5.9.3"
+  }
+}

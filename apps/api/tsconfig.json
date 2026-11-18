@@ -1,0 +1,15 @@
+{
+  "extends": "@edtech/tsconfig/nest.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "dist",
+    "incremental": false,
+    "declaration": false,
+    "declarationMap": false,
+    "types": ["node", "jest"]
+  },
+  "include": ["src", "test"],
+  "ts-node": {
+    "transpileOnly": true
+  }
+}
