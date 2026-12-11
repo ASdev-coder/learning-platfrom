@@ -67,7 +67,8 @@ The same `cursorWhere` helper is used by the feed (`findFeed`), so the mismatch 
 
 - `after` (`>`): polling `GET /me/notifications?after=<newest>` returns the newest row again. This is
   the **duplicate** I saw in the list.
-- `before` (`<`): by the same logic, the row at a page boundary can be returned twice when scrolling.
+- `before` (`<`): a notification created in the same millisecond as the cursor row, but earlier,
+  is **skipped** when paging back (`.654100 > .654`, so it falls outside `< cursor`).
 
 ## The fix and why this way
 
@@ -110,6 +111,13 @@ Alternatives I considered and did not choose:
 - UI: the duplicate disappeared, **Mark all as read** clears the badge and the dot,
   and the response is `{ "count": 0 }`.
 - Enrolled in another course and repeated: the fresh notification is marked as read on the first click.
+- e2e regression test `apps/api/test/notifications.e2e-spec.ts`, one case per symptom:
+  `upTo` (mark all as read), `after` (duplicate) and `before` (skipped row). Notifications are
+  inserted with raw SQL and microsecond timestamps, the way `now()` creates them: inserting through
+  TypeORM would round them to ms in a JS `Date` and hide the bug.
+- I checked that the test catches the bug: with the migration removed, all 3 cases fail
+  (`{ "count": 1 }` instead of `{ "count": 0 }`; `after` returns the newest notification again;
+  paging with `before` sees 1 of 2 notifications). With the migration, all 3 pass.
 
 ## AI usage
 
