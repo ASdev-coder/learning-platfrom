@@ -41,7 +41,7 @@ export class NotificationsRepository {
     const qb = this.repo()
       .createQueryBuilder('notification')
       .where('notification.userId = :userId', { userId });
-    if (cursor) qb.andWhere(...cursorWhere(direction, cursor, 'notification'));
+    if (cursor) qb.andWhere(...cursorWhere(direction, cursor, 'notifications', 'notification'));
     return qb
       .orderBy('notification.createdAt', order)
       .addOrderBy('notification.id', order)
@@ -57,7 +57,7 @@ export class NotificationsRepository {
       .set({ readAt: () => 'now()' })
       .where('user_id = :userId', { userId })
       .andWhere('read_at IS NULL')
-      .andWhere(...cursorWhere('upTo', upTo))
+      .andWhere(...cursorWhere('upTo', upTo, 'notifications'))
       .execute();
   }
 

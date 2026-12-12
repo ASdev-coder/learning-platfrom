@@ -2,14 +2,19 @@
 
 ## TL;DR
 
-`notifications.created_at` was a `timestamptz` with PostgreSQL's default **microsecond** precision,
-while the feed cursor carries `createdAt` as a JS `Date`, which has **millisecond** precision.
-The cursor of the newest notification is therefore slightly _earlier_ than the stored row
+The feed cursor stores a row's position as a JS `Date`, which has **millisecond** precision, while
+`notifications.created_at` is filled by PostgreSQL's `now()` with **microsecond** precision. The
+cursor of the newest notification is therefore slightly _earlier_ than the row itself
 (`18:06:16.151` vs `18:06:16.151474`), so `(created_at, id) <= (cursorTime, cursorId)` in
 `markReadUpTo` never matches that row.
 
-**Fix:** store `created_at` with millisecond precision (`timestamptz(3)`), so a cursor round-trips
-exactly: entity change and a hand-written migration. No API or frontend changes.
+**Final fix:** `cursorWhere` (`apps/api/src/common/pagination/cursor.ts`) compares with the **exact
+`created_at` of the cursor row, read from the table by its id** in the same SQL statement. The
+cursor's own (ms) time is only a fallback if that row no longer exists. No migration, no data change,
+no API or frontend change.
+
+My first fix changed the column to `timestamptz(3)` with a migration. It worked, but after reviewing
+it I replaced it; see [First version and why I replaced it](#first-version-and-why-i-replaced-it).
 
 ## How I reproduced it
 
@@ -50,7 +55,7 @@ exactly: entity change and a hand-written migration. No API or frontend changes.
 
 The full path of the value:
 
-1. `NotificationsRepository.insert()` does not pass `createdAt`, so the DB default `now()` sets it
+1. `NotificationsRepository.insert()` does not pass `createdAt`, so the column default `now()` sets it
    with microseconds.
 2. TypeORM maps `timestamptz` to a JS `Date`: **microseconds are lost here**.
 3. `encodeCursor()` serializes that `Date` (`toISOString()`, ms) and sends it to the web.
@@ -58,6 +63,9 @@ The full path of the value:
 5. `cursorWhere('upTo')` builds the row-value comparison `(created_at, id) <= (:cursorTime, :cursorId)`.
    PostgreSQL compares `created_at` first: `.151474 > .151`, so the row counts as _newer_ than the cursor
    and `id` is never compared.
+
+So the bug is the assumption in `cursorWhere` that the cursor's time is the row's exact position.
+The cursor's `id` is exact; its time is not.
 
 Seeded notifications have whole-second timestamps (e.g. `02:00:00`), so they round-trip exactly.
 The bug only affects notifications created at runtime by `now()`, i.e. exactly the "I just enrolled" case.
@@ -70,54 +78,113 @@ The same `cursorWhere` helper is used by the feed (`findFeed`), so the mismatch 
 - `before` (`<`): a notification created in the same millisecond as the cursor row, but earlier,
   is **skipped** when paging back (`.654100 > .654`, so it falls outside `< cursor`).
 
-## The fix and why this way
+## The fix (final version)
 
-- `apps/api/src/modules/notifications/entities/notification.entity.ts`:
-  `@CreateDateColumn({ type: 'timestamptz', precision: 3 })`
-- `apps/api/src/database/migrations/1797014334000-NotificationsCreatedAtMsPrecision.ts`:
-  `ALTER TABLE "notifications" ALTER COLUMN "created_at" TYPE TIMESTAMP(3) WITH TIME ZONE`.
+- `apps/api/src/common/pagination/cursor.ts`: `cursorWhere` takes a new `table` argument and compares
+  with `COALESCE((SELECT created_at FROM <table> WHERE id = :cursorId), :cursorTime)` instead of
+  `:cursorTime`.
+- `apps/api/src/modules/notifications/notifications.repository.ts`: both calls pass `'notifications'`.
 
-Why:
+The SQL of "Mark all as read" now looks like this:
 
-- It removes the root cause, the precision mismatch between the column and the cursor, instead of
-  patching one query. All three cursor comparisons (`upTo`, `after`, `before`) become correct at once.
-- The cursor format and the API contract stay the same; no frontend change is needed.
-- The `(user_id, created_at, id)` index keeps working; PostgreSQL rebuilds it as part of the `ALTER`.
+```sql
+UPDATE "notifications" SET "read_at" = now()
+WHERE user_id = $1 AND read_at IS NULL
+  AND (created_at, id) <= (
+    COALESCE(
+      (SELECT cursor_row.created_at FROM "notifications" cursor_row WHERE cursor_row.id = $2),
+      CAST($3 AS timestamptz)
+    ),
+    $2
+  )
+```
 
-Trade-off: existing `created_at` values are **rounded to milliseconds**, which is irreversible
-(`down` restores the type, not the lost digits). The change is at most +-0.5 ms per row; the order is
-preserved, and equal timestamps are still ordered by `id`, the cursor's tie-breaker. The sub-millisecond
-digits were never exposed by the API anyway, since TypeORM reads them into a `Date`.
+Why this way:
 
-The migration is **written by hand**: I didn't use `pnpm migration:generate`, because TypeORM may emit
-`DROP COLUMN` + `ADD COLUMN` for a precision change, which would wipe all `created_at` values.
+- It fixes the wrong assumption where it lives, in the cursor comparison, instead of adapting the data
+  to it. All three comparisons (`upTo`, `after`, `before`) are fixed at once.
+- The exact time stays inside SQL. Reading the cursor row in the service first would not help:
+  TypeORM would put it into a JS `Date` and drop the microseconds again.
+- No migration and no data change: nothing is rewritten or locked on deploy.
+- Ordering stays by the real creation time (µs), so notifications are never reordered.
+- The cursor format and the API contract are unchanged. Cursors already held by open tabs keep working,
+  because the time now comes from the DB.
+- The subquery is not correlated, so PostgreSQL runs it once per statement (a primary-key lookup);
+  the `(user_id, created_at, id)` index is still used for the row comparison.
 
-Alternatives I considered and did not choose:
+Trade-off: if the cursor row was deleted (e.g. by the cascade from a deleted course), the comparison
+falls back to the cursor's millisecond time, i.e. the old imprecise behaviour, only in that edge case.
+Without the fallback the subquery would return `NULL`, the row comparison would be `NULL` and nothing
+would match.
 
-- **Compare against the cursor row fetched by id**:
-  `(created_at, id) <= (SELECT created_at, id FROM notifications WHERE id = :cursorId)`.
-  No data change, but the column/`Date` mismatch stays in the schema as a trap, and it breaks if the
-  cursor row is deleted. A valid option; I preferred fixing the source of the mismatch.
-- **`date_trunc('milliseconds', created_at)` in the comparison**: not index-friendly, and comparing in ms
-  while ordering in µs is inconsistent, which can skip or duplicate rows in pagination. Rejected.
-- **Keep microseconds in the cursor** (read `created_at::text` instead of `Date`): every read of the
-  column would have to change. Too invasive for this bug. Rejected.
-- **Frontend workaround** (optimistically clear the badge or hide the dot): hides the symptom, while the
-  data stays wrong. Rejected.
+## First version and why I replaced it
+
+**What I did first** (see the first `fix(notifications)` commit): stored `created_at` with millisecond
+precision, so that a cursor round-trips exactly.
+
+- Entity: `@CreateDateColumn({ type: 'timestamptz', precision: 3 })`.
+- Migration, written by hand: `ALTER TABLE "notifications" ALTER COLUMN "created_at" TYPE TIMESTAMP(3) WITH TIME ZONE`.
+  Not `pnpm migration:generate`, because TypeORM may emit `DROP COLUMN` + `ADD COLUMN` for a precision
+  change, which would wipe all `created_at` values.
+
+It worked: the UI was fixed and the same e2e tests passed.
+
+**Why I replaced it.** Reviewing it, I realised it changes the data to fit the code, instead of fixing
+the code:
+
+1. **Data change.** Every existing `created_at` is rounded to ms. This is irreversible: `down` restores
+   the type, not the lost digits.
+2. **Deploy cost.** Reducing a column's precision makes PostgreSQL rewrite the whole table and rebuild
+   its index under an `ACCESS EXCLUSIVE` lock. On a large notifications table, enrollments (which insert
+   notifications) and feed reads would wait for the whole migration.
+3. **A new race.** Notifications created within the same millisecond get equal `created_at` and are then
+   ordered by `id`, a random UUID. A notification created right after the one the user saw can sort
+   _before_ it: "Mark all as read" marks it although it was never shown, and `after` polling never
+   returns it. Without rounding this needs two inserts within the same microsecond.
+4. **Open tabs break once more after deploy.** JS truncates (`.151600 → .151`), while PostgreSQL rounds
+   when the precision is reduced (`.151600 → .152`). A cursor issued before the migration misses its row
+   again.
+5. **The fragile assumption stays in `cursor.ts`.** Any other table paged with these cursors and filled
+   by `now()` would hit the same bug.
+
+**How I reworked it:**
+
+1. Reverted the migration on my local DB (`migration:revert`), removed the migration file and restored
+   the entity to its original state.
+2. Changed `cursorWhere` and its two calls, as described above.
+3. Kept the e2e tests unchanged: they check behaviour, not implementation, and pass with the new fix.
+   Added a fourth case for the fallback.
+
+## Tests
+
+`apps/api/test/notifications.e2e-spec.ts`, an e2e regression test with one case per symptom plus the
+fallback:
+
+1. **`upTo`**: "Mark all as read" with the newest notification's cursor leaves `{ "count": 0 }`.
+2. **`after`**: polling with the newest cursor returns no notifications, so there is no duplicate.
+3. **`before`**: paging back one by one sees both notifications created in the same millisecond.
+4. **Fallback**: if the cursor's notification was deleted, "Mark all as read" still marks the older ones.
+
+Notifications are inserted with raw SQL and microsecond timestamps, the way `now()` creates them:
+inserting through TypeORM would round them to ms in a JS `Date` and hide the bug.
+
+I checked that the tests catch the bug: against the original `cursor.ts` and repository, cases 1–3 fail
+(`{ "count": 1 }` instead of `{ "count": 0 }`; `after` returns the newest notification again; paging
+with `before` sees 1 of 2 notifications), and case 4 passes, since the original code doesn't depend on
+the cursor row. With the fix, all 4 pass. Case 4 protects the fallback: without `COALESCE` nothing
+would be marked.
+
+Run (needs `pnpm db:up`; the e2e setup recreates `learn_test` and applies all migrations):
+
+    pnpm --filter @edtech/api test:e2e
 
 ## Verification
 
-- `pnpm migration:run` applied the migration; `created_at` values now have 3 fractional digits.
-- UI: the duplicate disappeared, **Mark all as read** clears the badge and the dot,
-  and the response is `{ "count": 0 }`.
-- Enrolled in another course and repeated: the fresh notification is marked as read on the first click.
-- e2e regression test `apps/api/test/notifications.e2e-spec.ts`, one case per symptom:
-  `upTo` (mark all as read), `after` (duplicate) and `before` (skipped row). Notifications are
-  inserted with raw SQL and microsecond timestamps, the way `now()` creates them: inserting through
-  TypeORM would round them to ms in a JS `Date` and hide the bug.
-- I checked that the test catches the bug: with the migration removed, all 3 cases fail
-  (`{ "count": 1 }` instead of `{ "count": 0 }`; `after` returns the newest notification again;
-  paging with `before` sees 1 of 2 notifications). With the migration, all 3 pass.
+- After reverting the first version, `created_at` is back to microsecond precision, so the bug is
+  reproducible at the data level. A fresh notification from a new enrollment has 6 fractional digits.
+- UI: **Mark all as read** clears the badge and the dot on the first click, the response is
+  `{ "count": 0 }`, and the newest notification is no longer shown twice.
+- `pnpm turbo run lint typecheck test build` passes.
 
 ## AI usage
 
@@ -128,7 +195,8 @@ steps, reading the code and choosing the fix.
 
 - The debugging plan: Network tab → DB → code, with a list of hypotheses to check.
 - Decoding the base64 cursor, which pointed straight at the ms vs µs mismatch.
-- The fix (column precision) and writing the migration by hand instead of `migration:generate`.
+- Writing the first version's migration by hand instead of `migration:generate`.
+- The final fix design (exact time of the cursor row in SQL, with a fallback) and the fallback test.
 
 **Rejected or corrected:**
 
@@ -137,7 +205,14 @@ steps, reading the code and choosing the fix.
   project's configuration. Instead I stopped the local PostgreSQL service for the duration of the task.
 - **Reading `{ "count": 1 }` as "1 notification marked".** It is the unread count left; the AI corrected
   this after reading the controller.
-- **`date_trunc` in the query and microseconds in the cursor.** Both were listed as options and rejected
-  for the reasons above.
-- **I questioned whether the migration loses data.** No rows or columns are dropped, but rounding to ms
-  is irreversible. I accepted this trade-off and documented it above.
+- **The column-precision fix.** The AI first recommended it as the root-cause fix, and I implemented it.
+  I first asked whether the migration loses data (no rows are dropped, but the rounding is
+  irreversible). Later I questioned the approach itself: truncating data in the DB instead of fixing the
+  backend. The AI re-evaluated, agreed and added the deploy-lock and race arguments; I replaced the
+  first version.
+- **`date_trunc` in the query and microseconds in the cursor.** Both were listed as options and
+  rejected: `date_trunc` doesn't use the index well and compares in ms while ordering in µs, which can
+  skip or duplicate rows; microseconds in the cursor would change `CursorPosition`, the mapper and every
+  read of the column.
+- **The `before` symptom.** The AI first described it as "a row can be returned twice"; writing the
+  test showed the opposite: a row created in the same millisecond is skipped.

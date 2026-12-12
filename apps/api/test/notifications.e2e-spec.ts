@@ -94,4 +94,20 @@ describe('Notifications feed cursor (e2e)', () => {
     expect(seen).toHaveLength(2);
     expect(new Set(seen).size).toBe(2);
   });
+
+  it('falls back to the cursor time when the cursor notification no longer exists', async () => {
+    await insertNotifications('2026-01-01T10:00:00.123456Z', '2026-01-01T10:00:05.654321Z');
+    const { items } = await getFeed();
+    expect(items).toHaveLength(2);
+
+    await testApp.dataSource.query('DELETE FROM notifications WHERE id = $1', [items[0]?.id]);
+
+    const res = await testApp
+      .http()
+      .post(routes.notificationsRead)
+      .set(auth)
+      .send({ upTo: items[0]?.cursor })
+      .expect(200);
+    expect(res.body).toEqual({ count: 0 });
+  });
 });

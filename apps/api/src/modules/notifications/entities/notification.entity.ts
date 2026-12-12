@@ -39,7 +39,7 @@ export class NotificationEntity {
   @Column({ type: 'varchar', length: 200 })
   courseTitle!: string;
 
-  @CreateDateColumn({ type: 'timestamptz', precision: 3 })
+  @CreateDateColumn({ type: 'timestamptz' })
   createdAt!: Date;
 
   @Column({ type: 'timestamptz', nullable: true })
